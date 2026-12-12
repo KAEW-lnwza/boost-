@@ -10,12 +10,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ถ้าอัปโหลดเป็นไฟล์ ZIP (สะดวกบนมือถือ) ให้แตกไฟล์ก่อนบิ้ว
-      - name: Unzip project if needed
+      - name: Find project
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            unzip -o NEXUS-GAME-BOOSTER.zip
+          count=0
+          find_project() { find . -name 'settings.gradle*' -not -path './.git/*' | head -n 1; }
+          if [ -z "$(find_project)" ]; then
+            count=$(find . -iname '*.zip*' -not -path './.git/*' | wc -l)
+            if [ "$count" -eq 1 ]; then
+              unzip -o "$(find . -iname '*.zip*' -not -path './.git/*')" -d unzipped
+            fi
           fi
+          found=$(find_project)
+          if [ -z "$found" ] || [ ! -f "$(dirname "$found")/app/build.gradle.kts" ]; then
+            echo "::error::ไม่พบโปรเจกต์ใน repo (พบไฟล์ zip $count ไฟล์) ต้องมี NEXUS-GAME-BOOSTER.zip หนึ่งไฟล์"
+            echo "ไฟล์ที่มีใน repo ตอนนี้:"
+            find . -type f -not -path './.git/*'
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$found")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -27,11 +39,11 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-GAME-BOOSTER-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: '**/build/outputs/apk/debug/app-debug.apk'
           if-no-files-found: error
